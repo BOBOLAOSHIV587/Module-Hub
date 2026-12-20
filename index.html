@@ -398,8 +398,11 @@
       color: var(--text);
       max-width: 640px;
       width: calc(100% - 32px);
-      max-height: 88vh;
+      max-height: 86dvh;
+      max-height: 86vh;
       overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       padding: 22px;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
     }
@@ -825,7 +828,7 @@
       .tabs::-webkit-scrollbar, .sub-tabs::-webkit-scrollbar { display: none; }
       .tab, .sub-tab { flex-shrink: 0; white-space: nowrap; }
       .card { padding: 14px; }
-      dialog { width: calc(100% - 16px); max-width: none; max-height: 90vh; padding: 16px; margin: auto auto max(8px, env(safe-area-inset-bottom)); border-radius: 22px; }
+      dialog { width: calc(100% - 24px); max-width: none; max-height: 82dvh; max-height: 82vh; padding: 16px; margin: auto; border-radius: 22px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
       .dlg-actions { flex-wrap: wrap; }
       .dlg-actions .btn { flex: 1 1 auto; justify-content: center; }
       .pager { gap: 6px; }
@@ -937,6 +940,38 @@
       .footer-panel { padding: 18px 18px; border-radius: 20px; }
       .footer-panel p { font-size: .76rem; }
     }
+  
+    /* iOS 16 / WebKit 液态玻璃帧率优化：降低多卡片实时模糊开销，避免滚动掉帧 */
+    @media (hover: none) and (pointer: coarse) {
+      html[data-glass="on"] .card > .card-glass {
+        -webkit-backdrop-filter: blur(10px) saturate(140%);
+        backdrop-filter: blur(10px) saturate(140%);
+      }
+      html[data-glass="on"] dialog::backdrop {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        background: rgba(7, 19, 36, 0.56);
+      }
+      html[data-glass="on"] .tab,
+      html[data-glass="on"] .sub-tab,
+      html[data-glass="on"] .btn,
+      html[data-glass="on"] .theme-pill,
+      html[data-glass="on"] .pager button {
+        -webkit-backdrop-filter: blur(8px) saturate(130%);
+        backdrop-filter: blur(8px) saturate(130%);
+      }
+    }
+    html.dlg-locked,
+    html.dlg-locked body {
+      overflow: hidden !important;
+      overscroll-behavior: none !important;
+      touch-action: none;
+    }
+    html.dlg-locked dialog,
+    html.dlg-locked .dlg-readme-content {
+      touch-action: pan-y;
+    }
+
   </style>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
@@ -1498,7 +1533,21 @@
       }
       currentPage = v;
       render();
-      window.scrollTo({ top: Math.max(0, statusEl.getBoundingClientRect().top + window.scrollY - 16), behavior: 'smooth' });
+      scrollToListTop();
+    }
+    function scrollToListTop() {
+      const htmlEl = document.documentElement;
+      const prevBehavior = htmlEl.style.scrollBehavior;
+      htmlEl.style.scrollBehavior = 'auto';
+      const targetY = Math.max(0, statusEl.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0) - 16);
+      requestAnimationFrame(() => {
+        window.scrollTo(0, targetY);
+        document.documentElement.scrollTop = targetY;
+        document.body.scrollTop = targetY;
+        requestAnimationFrame(() => {
+          htmlEl.style.scrollBehavior = prevBehavior;
+        });
+      });
     }
     function renderPager(total, count) {
       if (total <= 1) { pagerEl.innerHTML = ''; return; }
@@ -1533,7 +1582,7 @@
       if (!btn || btn.disabled) return;
       currentPage = Number(btn.dataset.page);
       render();
-      window.scrollTo({ top: Math.max(0, statusEl.getBoundingClientRect().top + window.scrollY - 16), behavior: 'smooth' });
+      scrollToListTop();
     });
     gridEl.addEventListener('pointermove', e => {
       const card = e.target.closest('.card');
@@ -1628,6 +1677,30 @@
 
     let lastCardEl = null;
     let dlgClosing = false;
+    let savedScrollY = 0;
+    function lockBackgroundScroll() {
+      if (document.documentElement.classList.contains('dlg-locked')) return;
+      savedScrollY = window.scrollY || window.pageYOffset || 0;
+      document.documentElement.classList.add('dlg-locked');
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${savedScrollY}px`;
+      document.body.style.left = '0';
+      document.body.style.right = '0';
+      document.body.style.width = '100%';
+    }
+    function unlockBackgroundScroll() {
+      if (!document.documentElement.classList.contains('dlg-locked')) return;
+      document.documentElement.classList.remove('dlg-locked');
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.left = '';
+      document.body.style.right = '';
+      document.body.style.width = '';
+      window.scrollTo(0, savedScrollY);
+    }
+    dlg.addEventListener('close', unlockBackgroundScroll);
+    dlg.addEventListener('cancel', unlockBackgroundScroll);
+
     function openDetail(item, srcEl) {
       activeItem = item;
       lastCardEl = srcEl || null;
@@ -1680,8 +1753,10 @@
       loadReadmeForDialog(item.readmeUrl);
       dlgClosing = false;
       dlg.classList.remove('closing');
+      lockBackgroundScroll();
       dlg.showModal();
       dlg.scrollTop = 0;
+      if (dlgReadmeContent) dlgReadmeContent.scrollTop = 0;
       playDialogOpen();
     }
 
@@ -1729,10 +1804,11 @@
       anim.finished.then(() => {
         dlg.close();
         dlg.classList.remove('closing');
+        unlockBackgroundScroll();
         anim.cancel();
         dlg.getAnimations({ subtree: true }).forEach(a => a.cancel());
         dlgClosing = false;
-      }).catch(() => { dlgClosing = false; });
+      }).catch(() => { unlockBackgroundScroll(); dlgClosing = false; });
     }
 
     // 优先读取同目录的 data.json（由 GitHub Actions 定时生成），秒开；读不到再退回直连 GitHub
