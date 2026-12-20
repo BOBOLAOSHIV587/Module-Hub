@@ -1540,22 +1540,29 @@
         inp.select();
         return;
       }
+      inp.blur();
       currentPage = v;
       render();
       scrollToListTop();
     }
     function scrollToListTop() {
-      const htmlEl = document.documentElement;
-      const prevBehavior = htmlEl.style.scrollBehavior;
-      htmlEl.style.scrollBehavior = 'auto';
-      const targetY = Math.max(0, statusEl.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0) - 16);
-      requestAnimationFrame(() => {
-        window.scrollTo(0, targetY);
+      // 翻页后直接平滑/强制滚动到列表顶部（兼容 iOS Safari 与桌面浏览器）
+      const targetEl = statusEl.hidden ? gridEl : statusEl;
+      const rectTop = targetEl.getBoundingClientRect().top;
+      const curY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      const targetY = Math.max(0, Math.round(rectTop + curY - 16));
+
+      const applyScroll = () => {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
         document.documentElement.scrollTop = targetY;
         document.body.scrollTop = targetY;
-        requestAnimationFrame(() => {
-          htmlEl.style.scrollBehavior = prevBehavior;
-        });
+      };
+
+      // 立即滚动一次，再在 DOM 重排完成后的帧内兜底一次
+      applyScroll();
+      requestAnimationFrame(() => {
+        applyScroll();
+        setTimeout(applyScroll, 60);
       });
     }
     function renderPager(total, count) {
@@ -1589,6 +1596,7 @@
       if (e.target.closest('.dots')) { const i = document.getElementById('jumpInput'); if (i) i.focus(); return; }
       const btn = e.target.closest('button[data-page]');
       if (!btn || btn.disabled) return;
+      btn.blur();
       currentPage = Number(btn.dataset.page);
       render();
       scrollToListTop();
