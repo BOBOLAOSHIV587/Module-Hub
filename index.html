@@ -783,7 +783,12 @@
       border-color: rgba(255,255,255,.5); color: #fff;
     }
     html[data-theme="deepsea"][data-glass="on"] .btn-primary { color: #04101f; }
-    html[data-glass="on"] dialog { border-radius: 26px; }
+    html[data-glass="on"] dialog {
+      border-radius: 26px;
+      background-color: color-mix(in srgb, var(--card) 92%, transparent);
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
+      backdrop-filter: blur(12px) saturate(140%);
+    }
     html[data-glass="on"] dialog::backdrop {
       background: rgba(7,19,36,.32);
       -webkit-backdrop-filter: blur(10px) saturate(140%); backdrop-filter: blur(10px) saturate(140%);
@@ -959,7 +964,13 @@
       html[data-glass="on"] dialog::backdrop {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
-        background: rgba(7, 19, 36, 0.56);
+        background: rgba(7, 19, 36, 0.52);
+        animation: none !important;
+      }
+      html[data-glass="on"] dialog {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        background-color: var(--card);
       }
       html[data-glass="on"] .tab,
       html[data-glass="on"] .sub-tab,
@@ -1828,31 +1839,47 @@
     }
     function playDialogOpen() {
       if (prefersReduce()) return;
+      const isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+      if (isTouch) {
+        dlg.animate([
+          { transform: 'scale(0.96)', opacity: 0 },
+          { transform: 'scale(1)', opacity: 1 }
+        ], { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+        return;
+      }
       const m = cardMorph();
       dlg.animate([
         { transform: `translate(${m.dx}px, ${m.dy}px) scale(${m.s})`, opacity: 0.2, offset: 0 },
         { opacity: 1, offset: 0.35 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1, offset: 1 }
-      ], { duration: 560, easing: 'cubic-bezier(.16, 1, .3, 1)' });
-      Array.from(dlg.children).forEach(el => {
-        el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-          { duration: 320, delay: 160, easing: 'ease-out', fill: 'backwards' });
-      });
+      ], { duration: 420, easing: 'cubic-bezier(.16, 1, .3, 1)' });
     }
     function closeDetail() {
       if (!dlg.open || dlgClosing) return;
-      if (prefersReduce()) { dlg.close(); return; }
+      const isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+      if (prefersReduce() || isTouch) {
+        dlgClosing = true;
+        dlg.classList.add('closing');
+        const anim = dlg.animate([
+          { transform: 'scale(1)', opacity: 1 },
+          { transform: 'scale(0.96)', opacity: 0 }
+        ], { duration: 150, easing: 'ease-in', fill: 'forwards' });
+        anim.finished.then(() => {
+          dlg.close();
+          dlg.classList.remove('closing');
+          unlockBackgroundScroll();
+          dlgClosing = false;
+        }).catch(() => { unlockBackgroundScroll(); dlgClosing = false; });
+        return;
+      }
       dlgClosing = true;
       dlg.classList.add('closing');
       const m = cardMorph();
-      Array.from(dlg.children).forEach(el => {
-        el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
-      });
       const anim = dlg.animate([
         { transform: 'translate(0, 0) scale(1)', opacity: 1, offset: 0 },
         { opacity: 1, offset: 0.55 },
         { transform: `translate(${m.dx}px, ${m.dy}px) scale(${m.s})`, opacity: 0, offset: 1 }
-      ], { duration: 380, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' });
+      ], { duration: 300, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' });
       anim.finished.then(() => {
         dlg.close();
         dlg.classList.remove('closing');
